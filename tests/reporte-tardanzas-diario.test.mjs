@@ -119,3 +119,9 @@ test('el informe diario se restringe exactamente a los cuatro destinatarios apro
  assert.equal(destinatariosPara('send').includes('directorayb@campestrepereira.com'),false);
  assert.throws(()=>destinatariosPara('preview'),/no permitido/i);
 });
+
+test('correo diario reconoce tardanza real de Chef Rialto en Hoyo 19',()=>{
+ const rows=[{biotime_id:50,emp_code:'202',punch_time:d+'T09:40:00',terminal_sn:'pt'},{biotime_id:51,emp_code:'202',punch_time:d+'T10:06:00',terminal_sn:'hy'}];
+ const p=informeDelDia(ctx,rows,d,d+'T22:00:00');
+ assert.equal(p.tardanzas,1);assert.equal(p.filas[0].punto,'HOYO 19');assert.equal(p.filas[0].entrada,'10:06');assert.equal(p.filas[0].subarea,'Rialto');
+});
