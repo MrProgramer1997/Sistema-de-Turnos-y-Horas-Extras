@@ -41,8 +41,10 @@ test('marca a las 18:02 en Portería no reemplaza salida laboral de las 17:46',(
     {t:3,clock:'17:46',alias:'Administracion',point:'Bodega',direction:'unknown'},
     {t:4,clock:'18:02',alias:'Salida Porteria',point:'Porteria',direction:'out'}
   ];
-  assert.equal(equipoEsperado('Rialto'),'ADMINISTRACION');
-  const r=extremosDePunto(j,eventos);
+  assert.equal(equipoEsperado('Rialto'),null); // Rialto no tiene terminal fijo.
+  const r=extremosDePunto({...j,entry:eventos[1]},eventos);
+  assert.equal(r.variable,true);
+  assert.equal(r.marcasPunto.length,2);
   assert.equal(r.primera.clock,'10:10');
   assert.equal(r.ultima.clock,'17:46');
   assert.equal(r.ultima.point,'Bodega');

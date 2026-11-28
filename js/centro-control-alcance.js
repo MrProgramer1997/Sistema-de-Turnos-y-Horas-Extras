@@ -42,17 +42,16 @@ export function limitarAybChef(contexto = {}, marcaciones = []) {
   return {ctx, marcaciones: marcaciones.filter(m => autorizados.has(documento(m.emp_code))), codigos: autorizados};
 }
 const EQUIPOS_AYB_CHEF = new Set(['HY 19', 'ADMINISTRACION', 'TENIS', 'PISCINA']);
-// Eventos es un tipo de servicio, NO una sede fisica ni un terminal fijo.
-// Solo para la subarea exacta Evento(s), el primer registro en cualquier
-// biometrico interno AYB/Chef autorizado determina el punto de ingreso.
-export const esServicioUbicacionVariable = subarea => /^(EVENTO|EVENTOS)$/.test(normal(subarea));
+// Eventos y Rialto no tienen terminal fijo propio. El primer registro en
+// cualquier biometrico interno AYB/Chef autorizado determina el ingreso.
+export const esServicioUbicacionVariable = subarea => /^(EVENTO|EVENTOS|RIALTO)$/.test(normal(subarea));
 export function equipoEsperado(subarea='') {
   const s=normal(subarea);
   if(!s)return null;
   if(/TENIS/.test(s))return 'TENIS';
   if(/PISCINA/.test(s))return 'PISCINA';
   if(/HOYO 19|BAR DEPORTIVO|HELADERIA|CAFE|SAMANES|CARRO BAR/.test(s))return 'HY 19';
-  if(/RIALTO|PORCIONAMIENTO|FRIA/.test(s))return 'ADMINISTRACION';
+  if(/PORCIONAMIENTO|FRIA/.test(s))return 'ADMINISTRACION';
   // Steward y otras zonas sin correspondencia requieren revisión explícita.
   return null;
 }
@@ -88,7 +87,7 @@ export function extremosDePunto(jornada={},eventos=[]){
   const variable=esServicioUbicacionVariable(jornada.subarea);
   const esperado=equipoEsperado(jornada.subarea)||(variable?'PUNTO_DE_MARCACION':null);
   const esSinTurno=jornada.status==='sin_programacion';
-  // En Eventos la sede se obtiene de la ENTRADA real y las demás
+  // En Eventos y Rialto el punto se obtiene de la ENTRADA real y las demás
   // marcas laborales solo se emparejan en ese mismo dispositivo.
   // Sin entrada confirmada no se inventa un punto ni horas trabajadas.
   const validos=eventos.filter(e=>
