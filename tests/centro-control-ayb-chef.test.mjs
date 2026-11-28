@@ -61,3 +61,17 @@ test('la salida de Eventos se toma del mismo biométrico de la entrada real',()=
 test('otras subareas sin mapeo no adquieren un punto ficticio',()=>{
  assert.equal(puntoValidoParaTurno({alias:'Administracion'},'Steward'),false);
 });
+
+test('Rialto sin terminal propio admite únicamente biométricos internos autorizados',()=>{
+ assert.equal(esServicioUbicacionVariable('Rialto'),true);
+ assert.equal(equipoEsperado('Rialto'),null);
+ for(const alias of ['Hy 19','Administracion','Tenis','Piscina']) assert.equal(puntoValidoParaTurno({alias},'Rialto'),true);
+ for(const alias of ['Ingreso Portería','Salida Porteria','Cuarto de Tacos']) assert.equal(puntoValidoParaTurno({alias},'Rialto'),false);
+ assert.equal(equipoEsperado('Porcionamiento'),'ADMINISTRACION');
+ assert.equal(equipoEsperado('Fria'),'ADMINISTRACION');
+ assert.equal(puntoValidoParaTurno({alias:'Tenis'},'Hoyo 19'),false);
+ const entry={t:100,alias:'Hy 19',terminal_sn:'hy'};
+ const last={t:200,alias:'Hy 19',terminal_sn:'hy'};
+ const r=extremosDePunto({subarea:'Rialto',entry,status:'puntual'},[entry,last,{t:220,alias:'Administracion',terminal_sn:'adm'},{t:230,alias:'Salida Porteria'}]);
+ assert.equal(r.primera,entry);assert.equal(r.ultima,last);
+});
