@@ -22,7 +22,7 @@ BEGIN
   SELECT u.raw_app_meta_data->'areas_permitidas' INTO areas
   FROM auth.users u JOIN public.nomina_perfiles p ON p.user_id=u.id
   WHERE u.id=uid AND p.activo
-    AND lower(p.rol) IN ('administrador','nomina','auditor','aprobador')
+    AND lower(p.rol) IN ('administrador','gerencia','nomina','auditor','aprobador')
     AND NOT coalesce(u.is_anonymous,false)
     AND (u.banned_until IS NULL OR u.banned_until<now());
   IF jsonb_typeof(areas) IS DISTINCT FROM 'array' THEN
