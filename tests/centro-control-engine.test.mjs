@@ -98,3 +98,12 @@ test('marcacion AYB en dia no programado conserva evidencia sin clasificar tarda
  const model=buildModel(ctx,data,day+'T18:00:00');
  assert.equal(model.journeys.find(x=>x.code==='101'&&x.date===day).status,'sin_programacion');
 });
+
+test('Chef Rialto usa la entrada real en Hoyo 19 o Tenis, nunca Portería',()=>{
+ for(const [sn,alias,point] of [['hy','Hy 19','HOYO 19'],['ten','Tenis','TENIS']]){
+  const context={...ctx,terminals:[...ctx.terminals,{sn,alias,area_name:point}]};
+  const rows=[{biotime_id:50,emp_code:'202',punch_time:fecha+'T07:30:00',terminal_sn:'gate'},{biotime_id:51,emp_code:'202',punch_time:fecha+'T08:06:00',terminal_sn:sn}];
+  const j=buildModel(context,rows,ahora).journeys.find(j=>j.code==='202');
+  assert.equal(j.status,'tarde');assert.equal(j.delta,6);assert.equal(j.entry.point,point);
+ }
+});
