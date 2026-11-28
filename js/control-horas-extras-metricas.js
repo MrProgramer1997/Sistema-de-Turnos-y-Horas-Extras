@@ -54,3 +54,31 @@ export function formatoHoras(centesimas) {
   const minutos=Math.round(centesimas*60/100);
   return `${Math.floor(minutos/60)} h ${String(minutos%60).padStart(2,"0")} m`;
 }
+
+/** Añade la población programada sin fabricar aprobaciones ni alterar cantidades. */
+export function incorporarPoblacion(modelo,poblacion,filtros={}) {
+  const buscar=String(filtros.buscar??"").trim().toLocaleLowerCase("es-CO");
+  const crear=(datos={})=>({...datos,extra:0,recargo:0,dominical_festivo:0,otro:0,totalConceptos:0,registros:0,personas:new Set(),conceptos:new Map()});
+  const areas=new Map(modelo.areas.map(a=>[a.area,a]));
+  const ranking=new Map(modelo.ranking.map(a=>[a.empleado_id,a]));
+  for(const p of poblacion){
+    if(!p.empleado_id||!["AYB","Chef"].includes(p.area_control))continue;
+    if(filtros.area&&filtros.area!==p.area_control)continue;
+    const cargo=String(p.cargo??"").trim()||"Sin cargo registrado";
+    if(filtros.cargo&&filtros.cargo!==cargo)continue;
+    if(buscar&&!String([p.empleado,p.cedula,cargo].join(" ")).toLocaleLowerCase("es-CO").includes(buscar))continue;
+    if(!areas.has(p.area_control))areas.set(p.area_control,crear({area:p.area_control,cargos:new Map()}));
+    const area=areas.get(p.area_control);
+    if(!area.cargos.has(cargo))area.cargos.set(cargo,crear({cargo,empleados:new Map()}));
+    const puesto=area.cargos.get(cargo);
+    if(!puesto.empleados.has(p.empleado_id))puesto.empleados.set(p.empleado_id,crear({empleado_id:p.empleado_id,empleado:p.empleado,cedula:p.cedula,filas:[]}));
+    if(!ranking.has(p.empleado_id))ranking.set(p.empleado_id,crear({empleado_id:p.empleado_id,empleado:p.empleado,areas:new Set()}));
+    const persona=ranking.get(p.empleado_id);
+    persona.areas.add(p.area_control);
+    persona.personas.add(p.empleado_id);
+    for(const n of [modelo.total,area,puesto])n.personas.add(p.empleado_id);
+  }
+  modelo.areas=[...areas.values()].sort((a,b)=>b.extra-a.extra||a.area.localeCompare(b.area));
+  modelo.ranking=[...ranking.values()].sort((a,b)=>b.extra-a.extra||b.totalConceptos-a.totalConceptos||String(a.empleado).localeCompare(String(b.empleado),"es"));
+  return modelo;
+}
