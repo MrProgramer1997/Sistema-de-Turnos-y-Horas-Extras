@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Control de Horas Extras | Club Campestre Pereira</title>
+  <link rel="stylesheet" href="../css/layout.css">
+  <link rel="stylesheet" href="../css/control-horas-extras.css?v=1">
+</head>
+<body class="che-page">
+  <div id="sidebar-container"></div>
+  <main class="main-content che-main">
+    <header class="che-header">
+      <div><p class="che-eyebrow">CLUB CAMPESTRE PEREIRA / CONTROL ADMINISTRATIVO</p>
+      <h1>Control de Horas Extras</h1>
+      <p>Alimentos y Bebidas y Chef · Exclusivamente conceptos aprobados en el software.</p></div>
+      <div class="che-actions"><button id="cheRefresh" type="button" class="che-primary">Actualizar</button><button id="cheExport" type="button" disabled>Exportar Excel</button></div>
+    </header>
+    <section class="che-filters" aria-label="Filtros de consulta">
+      <div class="che-presets"><button type="button" data-periodo="mes">Este mes</button><button type="button" data-periodo="anterior">Mes anterior</button><button type="button" data-periodo="trimestre">Últimos 3 meses</button><button type="button" data-periodo="historico">Desde 23/08/2026</button></div>
+      <form id="cheForm" class="che-filter-grid">
+        <label>Desde<input id="cheDesde" type="date" required></label>
+        <label>Hasta<input id="cheHasta" type="date" required></label>
+        <label>Área<select id="cheArea"><option value="">Áreas autorizadas</option></select></label>
+        <label>Cargo<select id="cheCargo"><option value="">Todos los cargos</option></select></label>
+        <label>Concepto<select id="cheConcepto"><option value="">Todos los conceptos</option></select></label>
+        <label>Buscar colaborador<input id="cheBuscar" type="search" placeholder="Nombre o documento" autocomplete="off"></label>
+        <label class="che-check"><input id="cheCeros" type="checkbox" checked> Incluir empleados sin horas extras</label>
+        <label>Alerta: horas extras del período<input id="cheUmbral" type="number" min="0.01" max="9999" step="0.01" placeholder="Opcional"></label>
+        <button class="che-primary" type="submit">Consultar período</button>
+      </form>
+      <p id="cheStatus" class="che-status" role="status" aria-live="polite">Verificando acceso…</p>
+      <div id="cheError" class="che-error" role="alert" hidden></div>
+    </section>
+    <div id="cheResults" hidden>
+      <div id="cheCoverage" class="che-note" role="status"></div>
+      <section id="cheKpis" class="che-kpis" aria-label="Indicadores"></section>
+      <div class="che-columns">
+        <section class="che-panel"><h2>Horas por área</h2><div id="cheAreas"></div></section>
+        <section class="che-panel"><h2>Distribución por concepto</h2><div id="cheConceptos"></div></section>
+      </div>
+      <section class="che-panel"><h2>Área → Cargo → Colaborador</h2><p>Despliega los niveles para consultar los registros aprobados. La cantidad decimal conserva el valor de nómina; horas y minutos son una presentación aproximada.</p><div id="cheArbol"></div></section>
+      <div class="che-columns">
+        <section class="che-panel"><h2>Ranking de colaboradores</h2><div id="cheRanking"></div></section>
+        <section class="che-panel"><h2>Ranking de cargos</h2><div id="cheRankingCargos"></div></section>
+      </div>
+      <section class="che-panel"><h2>Comparativo mensual</h2><p>Solo fechas incluidas en el período consultado; no se presupone cobertura de meses completos.</p><div id="cheMeses"></div></section>
+      <section class="che-panel"><h2>Alertas de acumulación</h2><div id="cheAlertas"></div></section>
+      <footer class="che-note">Consulta de solo lectura. Los recargos y dominicales/festivos se muestran por separado; la suma de conceptos no representa horas únicas trabajadas. No se modifica la aprobación ni la exportación a PROSOF.</footer>
+    </div>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="../js/layout.js?v=che-1"></script>
+  <script type="module" src="../js/control-horas-extras.js?v=1"></script>
+</body>
+</html>
