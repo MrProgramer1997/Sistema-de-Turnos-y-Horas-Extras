@@ -10,7 +10,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (esPaginaLoginSidebar()) return;
   const sidebarListo=cargarHtmlSidebarSeguro().then(html=>({html}),error=>({error}));
   try {
-    controlPermisos720=await import("./permisos-modulos.js?v=762");
+    controlPermisos720=await import("./permisos-modulos.js?v=763");
     const modulo=controlPermisos720.moduloDeRuta(location.pathname);
     const actual=await controlPermisos720.exigirModulo(modulo);
     if(!actual)return;
@@ -61,9 +61,9 @@ function esPaginaLoginSidebar() {
 
 async function cargarHtmlSidebarSeguro() {
   const rutas = [
-    "../components/sidebar.html?v=permisos-735",
-    "./components/sidebar.html?v=permisos-735",
-    "/components/sidebar.html?v=permisos-735"
+    "../components/sidebar.html?v=che-1",
+    "./components/sidebar.html?v=che-1",
+    "/components/sidebar.html?v=che-1"
   ];
 
   let ultimoError = null;
@@ -216,6 +216,7 @@ function obtenerClaveModuloSidebar(href) {
     Si se valida primero "dashboard", dashboard-ayb queda mal clasificado.
   */
   if (valor.includes("dashboard-ayb")) return "dashboard-ayb";
+  if (valor.includes("control-horas-extras")) return "control-horas-extras";
   if (valor.includes("horas-extras")) return "horas-extras";
   if (valor.includes("asistencia")) return "asistencia";
   if (valor.includes("dashboard")) return "dashboard";
