@@ -1,5 +1,5 @@
 import { supabase } from '../supabase/supabaseClient.js';
-import { tieneModulo, moduloDeRuta, destinoPermitido, MODULOS_ADMIN } from './permisos-core.js?v=735';
+import { tieneModulo, moduloDeRuta, destinoPermitido, MODULOS_ADMIN } from './permisos-core.js?v=736';
 import { crearLecturaPermisos762 } from './permisos-lectura.js?v=762';
 export { tieneModulo, moduloDeRuta, destinoPermitido };
 
