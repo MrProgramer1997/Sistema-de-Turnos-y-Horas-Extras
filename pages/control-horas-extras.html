@@ -29,10 +29,12 @@
         <button type="button" data-periodo="historico" aria-pressed="false">Desde 23/08/2026</button>
       </div>
       <form id="cheForm">
-        <div class="che-filter-grid">
+        <div class="che-filter-grid che-date-grid">
           <label>Desde<input id="cheDesde" type="date" required></label>
           <label>Hasta<input id="cheHasta" type="date" required></label>
           <button class="che-primary che-query" type="submit">Consultar período</button>
+        </div>
+        <div class="che-filter-grid che-data-grid">
           <label>Área<select id="cheArea"><option value="">Áreas autorizadas</option></select></label>
           <label>Cargo<select id="cheCargo"><option value="">Todos los cargos</option></select></label>
           <label>Concepto<select id="cheConcepto"><option value="">Todos los conceptos</option></select></label>
