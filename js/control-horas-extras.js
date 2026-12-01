@@ -144,7 +144,7 @@ function render(){
   if(unresolved.length)notes.push(int(unresolved.length)+" aprobaciones sin área inequívoca quedaron fuera de los totales.");
   if(provisional.length)notes.push(int(provisional.length)+" aprobaciones de la consulta general tienen área asignada de forma preliminar por programación cercana o plantilla exclusiva.");
   notice.hidden=!notes.length;notice.dataset.kind=unresolved.length||provisional.length?"warning":"info";notice.textContent=notes.join(" ");
-  put("cheScope",[(f.area?labelArea(f.area):"Áreas autorizadas"),f.cargo||"Todos los cargos",selected?selected.concepto_codigo:"Todos los conceptos"].join(" · "));
+  put("cheScope",[(f.area?labelArea(f.area):"Áreas autorizadas"),f.cargo||"Todos los cargos",selected?metricName:"Todos los conceptos"].join(" · "));
   put("cheRankingMetric",metricName);
   put("cheCoverage","Período "+fecha(state.data.desde)+" – "+fecha(state.data.hasta)+". La población incluye colaboradores programados o con aprobación, y el total global cuenta personas únicas. Los cargos provienen del maestro actual. El promedio divide las extras entre toda la población del período filtrado, no solo entre quienes hicieron extras. Mostrar colaboradores sin conceptos modifica el detalle visual, no los totales ni el Excel. El ranking excluye valores cero. El total de conceptos no equivale a horas únicas trabajadas.");
   $("cheKpis").innerHTML=[
