@@ -13,13 +13,22 @@ const today=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat("en-US",{tim
 const monthShift=(d,n)=>new Date(Date.UTC(+d.slice(0,4),+d.slice(5,7)-1+n,1)).toISOString().slice(0,10);
 const dayShift=(d,n)=>{const x=new Date(d+"T00:00:00Z");x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);};
 const sort=(a,b)=>b.extra-a.extra||b.totalConceptos-a.totalConceptos;
-const state={data:null,model:null,controller:null,token:0,permissionKey:null,details:new Map(),timer:null};
+const state={data:null,model:null,controller:null,token:0,permissionKey:null,details:new Map(),timer:null,datesDirty:false};
 const empty=(s="Sin registros para estos filtros.")=>'<p class="che-empty">'+esc(s)+'</p>';
 const put=(id,value)=>{$(id).textContent=value;};
 const hours=n=>esc(formatoHoras(n))+' <small>('+esc(decimal(n))+' h)</small>';
 const key=s=>JSON.stringify([(s?.modulos_permitidos||[]).slice().sort(),(s?.areas_permitidas||[]).slice().sort()]);
-const table=(headers,rows)=>rows.length?'<div class="che-scroll"><table class="che-table"><thead><tr>'+headers.map(h=>'<th scope="col">'+esc(h)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>':empty();
-const counts=n=>[int(n.personas.size),decimal(n.extra),decimal(n.recargo),decimal(n.dominical_festivo),decimal(n.otro),decimal(n.totalConceptos)];
+const numericHeader=h=>/^(#|Personas|Colaboradores|Registros|Promedio|Extras|Recargos|Dom\.|Otros|Suma|Horas|Conceptos \(h\)|Total \(h\)|Umbral)/.test(h);
+const table=(headers,rows)=>rows.length?'<div class="che-scroll"><table class="che-table"><thead><tr>'+headers.map(h=>'<th scope="col" data-numeric="'+(numericHeader(h)?1:0)+'">'+esc(h)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map((v,i)=>'<td data-label="'+esc(headers[i])+'" data-numeric="'+(numericHeader(headers[i])?1:0)+'"><span>'+v+'</span></td>').join("")+'</tr>').join("")+'</tbody></table></div>':empty();
+function compactTable(headers,rows,limit=10){
+  if(rows.length<=limit)return table(headers,rows);
+  return table(headers,rows.slice(0,limit))+'<details class="che-more"><summary>Ver los '+int(rows.length-limit)+' registros restantes ('+int(rows.length)+' en total)</summary>'+table(headers,rows.slice(limit))+'</details>';
+}
+const countPeople=n=>n.personas.size;
+const plural=(n,s,p)=>int(n)+" "+(n===1?s:p);
+const amount=n=>decimal(n)+" h";
+function areaLabel(a){return a==="AYB"?"AYB":a;}
+function personLabel(p){return '<span class="che-person">'+esc(p.empleado||"Sin nombre")+'</span>';}
 function groupOptions(id,values,first){
   const el=$(id),prior=el.value;
   el.replaceChildren(new Option(first,""),...values.map(v=>new Option(v.label??v.value,v.value)));
@@ -29,17 +38,28 @@ function presets(p){
   const t=today(),start=monthShift(t,0);
   let from=start,to=t;
   if(p==="anterior"){from=monthShift(t,-1);to=dayShift(start,-1);}
+  if(p==="30dias")from=dayShift(t,-29);
   if(p==="trimestre")from=monthShift(t,-2);
   if(p==="historico")from="2026-08-23";
   $("cheDesde").value=from;$("cheHasta").value=to;
+  document.querySelectorAll("[data-periodo]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.periodo===p)));
+  state.datesDirty=true;
+}
+function markDirty(){
+  state.datesDirty=true;
+  document.querySelectorAll("[data-periodo]").forEach(b=>b.setAttribute("aria-pressed","false"));
+  clearData();
+  put("chePeriod","Pendiente de consultar");
+  put("cheStatus","Fechas modificadas. Pulsa Consultar período para cargar los datos de ese rango.");
 }
 function filtros(){
   return {desde:state.data?.desde,hasta:state.data?.hasta,area:$("cheArea").value,cargo:$("cheCargo").value,concepto:$("cheConcepto").value,buscar:$("cheBuscar").value.trim()};
 }
 function clearData(){
   ++state.token;state.controller?.abort();state.data=null;state.model=null;state.details.clear();
+  $("cheEmptyNotice").hidden=true;
   $("cheResults").hidden=true;$("cheExport").disabled=true;
-  for(const id of ["cheKpis","cheAreas","cheConceptos","cheArbol","cheRanking","cheRankingCargos","cheMeses","cheAlertas"])$(id).replaceChildren();
+  for(const id of ["cheKpis","cheAreas","cheConceptos","cheCargos","cheArbol","cheRanking","cheRankingCargos","cheMeses","cheAlertas"])$(id).replaceChildren();
 }
 function validate(d,from,to){
   if(!d||d.version!==1||d.completa!==true||d.desde!==from||d.hasta!==to||!Array.isArray(d.filas)||!Array.isArray(d.poblacion)||!Array.isArray(d.areas)||Number(d.total)!==d.filas.length)throw new Error("Respuesta incompleta. No se publicarán totales parciales.");
@@ -56,10 +76,10 @@ async function load(){
   const days=(Date.parse(to)-Date.parse(from))/86400000;
   $("cheError").hidden=true;$("cheError").replaceChildren();
   if(!from||!to||!Number.isFinite(days)||days<0||days>365||to>today()){
-    $("cheError").hidden=false;put("cheError","Selecciona un período válido, de máximo 366 días y sin fechas futuras.");return;
+    clearData();$("cheError").hidden=false;put("cheError","Selecciona un período válido, de máximo 366 días y sin fechas futuras.");put("chePeriod","Período inválido");put("cheStatus","No se realizó la consulta.");return;
   }
   clearData();const token=state.token,controller=new AbortController();state.controller=controller;
-  $("cheRefresh").disabled=true;put("cheStatus","Consultando aprobaciones en Supabase…");
+  $("cheRefresh").disabled=true;put("chePeriod",fecha(from)+" – "+fecha(to));put("cheStatus","Consultando aprobaciones en Supabase…");
   try{
     const s=await exigirModulo("control-horas-extras",{force:true});
     if(token!==state.token||!s)return;
@@ -70,11 +90,11 @@ async function load(){
     if(token!==state.token)return;
     if(res.error)throw new Error(res.error.message||"No se pudo consultar Supabase.");
     validate(res.data,from,to);
-    state.data=res.data;
+    state.data=res.data;state.datesDirty=false;
     groupOptions("cheArea",state.data.areas.map(a=>({value:a,label:labelArea(a)})),"Áreas autorizadas");
     groupOptions("cheConcepto",[...new Map(state.data.filas.map(r=>[r.concepto_codigo,r.concepto_nombre])).entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([value,name])=>({value,label:value+" · "+name})),"Todos los conceptos");
     fillCargos();render();
-    put("cheStatus",fecha(from)+" – "+fecha(to)+" · "+int(state.data.total)+" registros aprobados recibidos · "+new Date(state.data.generado_at).toLocaleString("es-CO",{timeZone:"America/Bogota"}));
+    put("cheStatus",fecha(from)+" – "+fecha(to)+" · "+int(state.data.total)+" registros aprobados recibidos · Actualizado: "+new Date(state.data.generado_at).toLocaleString("es-CO",{timeZone:"America/Bogota"}));
   }catch(e){
     if(token!==state.token)return;
     clearData();$("cheError").hidden=false;
@@ -90,15 +110,14 @@ function fillCargos(){
   groupOptions("cheCargo",cargos.map(value=>({value})),"Todos los cargos");
 }
 function visible(p){
-  if($("cheCeros").checked)return true;
-  return $("cheConcepto").value?p.totalConceptos!==0:p.extra!==0;
+  return $("cheCeros").checked||p.registros>0;
 }
-function bar(name,value,max,sub=""){
+function bar(name,value,max,sub="",tone=""){
   const width=max>0?Math.min(100,Math.max(0,value/max*100)):0;
-  return '<div class="che-bar-row"><div class="che-bar-label"><span>'+esc(name)+(sub?' <small>· '+esc(sub)+'</small>':'')+'</span><strong>'+hours(value)+'</strong></div><div class="che-bar-track"><i class="che-bar-fill" style="width:'+width+'%"></i></div></div>';
+  return '<div class="che-bar-row"><div class="che-bar-label"><span>'+esc(name)+(sub?' <small>· '+esc(sub)+'</small>':'')+'</span><strong>'+hours(value)+'</strong></div><div class="che-bar-track"><i class="che-bar-fill" data-tone="'+esc(tone)+'" style="width:'+width+'%"></i></div></div>';
 }
-function kpi(name,value,note){
-  return '<article class="che-kpi"><small>'+esc(name)+'</small><strong>'+esc(value)+'</strong><small>'+esc(note)+'</small></article>';
+function kpi(name,value,note,tone=""){
+  return '<article class="che-kpi" data-tone="'+esc(tone)+'"><small>'+esc(name)+'</small><strong>'+esc(value)+'</strong><small>'+esc(note)+'</small></article>';
 }
 function treeNode(name,subtitle,amount,body,open=false){
   return '<details class="che-tree"'+(open?' open':'')+'><summary><span>'+esc(name)+'<small>'+esc(subtitle)+'</small></span><span class="che-summary-value">'+hours(amount)+'</span></summary><div class="che-tree-content">'+body+'</div></details>';
@@ -107,52 +126,81 @@ function detailsTable(rows){
   return table(["Fecha","Código","Concepto aprobado","Horas (decimal)","Horas/min aprox.","Aprobado por","Origen de área"],rows.slice().sort((a,b)=>a.fecha.localeCompare(b.fecha)||a.concepto_codigo.localeCompare(b.concepto_codigo)).map(r=>[esc(fecha(r.fecha)),esc(r.concepto_codigo),esc(r.concepto_nombre),esc(decimal(centesimasHoras(r.horas))),esc(formatoHoras(centesimasHoras(r.horas))),esc(r.aprobado_por||"—"),esc(String(r.origen_area||"").replaceAll("_"," "))]));
 }
 function render(){
-  if(!state.data)return;
+  if(!state.data||state.datesDirty)return;
   const f=filtros(),m=incorporarPoblacion(consolidarAprobados(state.data.filas,f),state.data.poblacion,f);
   state.model=m;state.details.clear();
   const t=m.total,distinct=t.personas.size,positive=m.ranking.filter(p=>p.extra>0).length;
-  const subtotal=(n)=>$("cheConcepto").value?n.totalConceptos:n.extra;
+  const selected=f.concepto?state.data.filas.find(r=>r.concepto_codigo===f.concepto):null;
+  const metricName=selected?selected.concepto_codigo+" · "+selected.concepto_nombre:"Horas extras";
+  const subtotal=n=>f.concepto?n.totalConceptos:n.extra;
+  const compare=(a,b)=>subtotal(b)-subtotal(a)||sort(a,b)||String(a.empleado||a.cargo||"").localeCompare(String(b.empleado||b.cargo||""),"es");
   const unresolved=state.data.filas.filter(r=>r.area_control===null);
   const provisional=state.data.filas.filter(r=>r.area_control&&r.origen_area!=="programacion_del_dia");
-  $("cheCoverage").textContent="Período "+fecha(state.data.desde)+" – "+fecha(state.data.hasta)+". Población: colaboradores programados o con aprobación en el período; el total global cuenta personas únicas. Cargos según maestro actual. "+(unresolved.length?unresolved.length+" registros aprobados sin área inequívoca excluidos de los consolidados; requieren validación. ":"")+(provisional.length?provisional.length+" registros clasificados por programación cercana o plantilla exclusiva; clasificación preliminar. ":"")+"Cero horas extras no implica ausencia de recargos. Ocultar ceros afecta los listados, no los totales.";
+  const notice=$("cheEmptyNotice");
+  const notes=[];
+  if(state.data.total===0)notes.push("No se encontraron conceptos aprobados en el período seleccionado. La población corresponde a las programaciones existentes.");
+  else if(t.registros===0)notes.push("Hay aprobaciones en la consulta general, pero ninguna incluida en los filtros o en las áreas con clasificación confirmada. Puedes limpiar los filtros.");
+  else if(t.extra===0)notes.push("Hay conceptos aprobados para estos filtros, pero no horas extras. Los recargos y dominicales/festivos se muestran por separado.");
+  if(unresolved.length)notes.push(int(unresolved.length)+" aprobaciones sin área inequívoca quedaron fuera de los totales.");
+  if(provisional.length)notes.push(int(provisional.length)+" aprobaciones de la consulta general tienen área asignada de forma preliminar por programación cercana o plantilla exclusiva.");
+  notice.hidden=!notes.length;notice.dataset.kind=unresolved.length||provisional.length?"warning":"info";notice.textContent=notes.join(" ");
+  put("cheScope",[(f.area?labelArea(f.area):"Áreas autorizadas"),f.cargo||"Todos los cargos",selected?selected.concepto_codigo:"Todos los conceptos"].join(" · "));
+  put("cheRankingMetric",metricName);
+  put("cheCoverage","Período "+fecha(state.data.desde)+" – "+fecha(state.data.hasta)+". La población incluye colaboradores programados o con aprobación, y el total global cuenta personas únicas. Los cargos provienen del maestro actual. El promedio divide las extras entre toda la población del período filtrado, no solo entre quienes hicieron extras. Mostrar colaboradores sin conceptos modifica el detalle visual, no los totales ni el Excel. El ranking excluye valores cero. El total de conceptos no equivale a horas únicas trabajadas.");
   $("cheKpis").innerHTML=[
-    kpi("Horas extras aprobadas",formatoHoras(t.extra),decimal(t.extra)+" h decimales"),
-    kpi("Recargos",formatoHoras(t.recargo),decimal(t.recargo)+" h decimales"),
-    kpi("Dominicales y festivos",formatoHoras(t.dominical_festivo),decimal(t.dominical_festivo)+" h decimales"),
-    kpi("Colaboradores",int(distinct),int(positive)+" con horas extras"),
-    kpi("Promedio horas extras",distinct?formatoHoras(t.extra/distinct):"—","Por colaborador del período"),
-    kpi("Conceptos aprobados",int(t.registros),"Suma: "+decimal(t.totalConceptos)+" h de conceptos, no horas únicas")
+    kpi("Horas extras aprobadas",formatoHoras(t.extra),decimal(t.extra)+" h decimales","extra"),
+    kpi("Recargos",formatoHoras(t.recargo),decimal(t.recargo)+" h decimales","recargo"),
+    kpi("Dominicales y festivos",formatoHoras(t.dominical_festivo),decimal(t.dominical_festivo)+" h decimales","dominical"),
+    kpi("Colaboradores del período",int(distinct),plural(positive,"con horas extras","con horas extras")),
+    kpi("Promedio de extras",distinct?formatoHoras(t.extra/distinct):"—","Por colaborador del período"),
+    kpi("Conceptos aprobados",int(t.registros),"Suma de conceptos: "+decimal(t.totalConceptos)+" h")
   ].join("");
-  const maxArea=Math.max(0,...m.areas.map(subtotal));
-  $("cheAreas").innerHTML=m.areas.length?m.areas.map(a=>bar(labelArea(a.area),subtotal(a),maxArea,int(a.personas.size)+" colaboradores")).join(""):empty();
+  if(t.otro>0)$("cheKpis").innerHTML+=kpi("Otros conceptos",formatoHoras(t.otro),decimal(t.otro)+" h decimales");
+  $("cheAreas").innerHTML=m.areas.length?'<div class="che-area-cards">'+m.areas.map(a=>{
+    const values=[["Horas extras",a.extra],["Recargos",a.recargo],["Dom. / festivos",a.dominical_festivo],...(a.otro?[["Otros conceptos",a.otro]]:[]),["Suma conceptos",a.totalConceptos]];
+    return '<article class="che-area-card"><h3>'+esc(labelArea(a.area))+'</h3><small>'+plural(countPeople(a),"colaborador","colaboradores")+' · '+plural(a.registros,"aprobación","aprobaciones")+'</small><dl>'+values.map(([name,n])=>'<div><dt>'+esc(name)+'</dt><dd>'+esc(amount(n))+'</dd></div>').join("")+'</dl></article>';
+  }).join("")+'</div>':empty();
   const maxConcept=Math.max(0,...m.conceptos.map(c=>c.totalConceptos));
-  $("cheConceptos").innerHTML=m.conceptos.length?m.conceptos.map(c=>bar(c.codigo+" · "+c.nombre,c.totalConceptos,maxConcept,labelClase(c.clase))).join(""):empty("No hay conceptos aprobados para la consulta.");
-  let index=0;const cargos=[];
+  $("cheConceptos").innerHTML=m.conceptos.length?m.conceptos.map(c=>bar(c.codigo+" · "+c.nombre,c.totalConceptos,maxConcept,labelClase(c.clase),c.clase)).join(""):empty("No hay conceptos aprobados para la consulta.");
+  let index=0;const cargos=m.areas.flatMap(a=>[...a.cargos.values()].map(c=>({...c,area:a.area})));
+  const cargoRows=cargos.filter(c=>[...c.empleados.values()].some(visible)).sort((a,b)=>a.area.localeCompare(b.area)||compare(a,b));
+  const cargoHeaders=["Área","Cargo","Personas","Extras (h)","Recargos (h)","Dom./fest. (h)","Promedio extras (h)"];
+  const cargoValues=c=>[esc(areaLabel(c.area)),esc(c.cargo),int(countPeople(c)),decimal(c.extra),decimal(c.recargo),decimal(c.dominical_festivo),countPeople(c)?decimal(c.extra/countPeople(c)):"—"];
+  $("cheCargos").innerHTML=compactTable(cargoHeaders,cargoRows.map(cargoValues),12);
   $("cheArbol").innerHTML=m.areas.map(area=>{
-    const children=[...area.cargos.values()].sort(sort).map(c=>{
-      cargos.push({...c,area:area.area});
-      const people=[...c.empleados.values()].sort(sort).filter(visible);
+    const children=[...area.cargos.values()].sort(compare).map(c=>{
+      const people=[...c.empleados.values()].sort(compare).filter(visible);
       if(!people.length)return "";
       const body=people.map(p=>{
         const id="cheDetalle"+(++index);state.details.set(id,p.filas);
-        const sub=int(p.registros)+" concepto(s) · Extras "+decimal(p.extra)+" h · Recargos "+decimal(p.recargo)+" h";
+        const sub=plural(p.registros,"concepto aprobado","conceptos aprobados")+" · Extras "+amount(p.extra)+" · Recargos "+amount(p.recargo)+" · Dom./fest. "+amount(p.dominical_festivo)+(p.otro?" · Otros "+amount(p.otro):"");
         return treeNode(p.empleado||"Sin nombre",sub,subtotal(p),'<div id="'+id+'" data-che-detail="1">'+empty("Despliega para consultar el detalle.")+'</div>');
       }).join("");
-      return treeNode(c.cargo,int(c.personas.size)+" colaboradores · promedio extras "+(c.personas.size?decimal(c.extra/c.personas.size):"0,00")+" h",subtotal(c),body);
+      return treeNode(c.cargo,plural(countPeople(c),"colaborador","colaboradores")+" · "+amount(c.extra)+" extras · "+amount(c.recargo)+" recargos · "+amount(c.dominical_festivo)+" dom./fest.",subtotal(c),body);
     }).join("");
-    return children?treeNode(labelArea(area.area),int(area.personas.size)+" colaboradores",subtotal(area),children,true):"";
-  }).join("")||empty();
-  const rank=m.ranking.filter(visible).slice().sort((a,b)=>subtotal(b)-subtotal(a)||sort(a,b));
-  $("cheRanking").innerHTML=table(["#","Colaborador","Área(s)","Extras (h)","Conceptos (h)"],rank.map((p,i)=>[int(i+1),esc(p.empleado),esc([...p.areas].map(labelArea).join(" / ")),decimal(p.extra),decimal(p.totalConceptos)]));
-  $("cheRankingCargos").innerHTML=table(["Área","Cargo","Personas","Promedio extras (h)","Extras (h)"],cargos.filter(c=>[...c.empleados.values()].some(visible)).sort(sort).map(c=>[esc(labelArea(c.area)),esc(c.cargo),int(c.personas.size),c.personas.size?decimal(c.extra/c.personas.size):"—",decimal(c.extra)]));
-  const months=m.meses;const mx=Math.max(0,...months.map(subtotal));
-  $("cheMeses").innerHTML=months.length?months.map(c=>bar(c.mes,subtotal(c),mx,int(c.registros)+" aprobaciones")).join(""):empty("No hay registros mensuales para los filtros.");
+    return children?treeNode(labelArea(area.area),plural(countPeople(area),"colaborador","colaboradores")+" · "+plural(area.registros,"aprobación","aprobaciones")+" · "+(f.concepto?metricName:"Horas extras"),subtotal(area),children,true):"";
+  }).join("")||empty("No hay colaboradores con conceptos aprobados para mostrar. Activa la opción de colaboradores sin conceptos para consultar la población.");
+  const rank=m.ranking.filter(p=>subtotal(p)>0).slice().sort(compare);
+  const rankHeaders=["#","Colaborador","Área(s)",f.concepto?"Total (h)":"Extras (h)","Registros","Suma conceptos (h)"];
+  $("cheRanking").innerHTML=rank.length?compactTable(rankHeaders,rank.map((p,i)=>[int(i+1),personLabel(p),esc([...p.areas].map(areaLabel).join(" / ")),decimal(subtotal(p)),int(p.registros),decimal(p.totalConceptos)])):empty("No hay valores superiores a cero para el indicador seleccionado.");
+  const rankedCargos=cargos.filter(c=>subtotal(c)>0).sort(compare);
+  $("cheRankingCargos").innerHTML=rankedCargos.length?compactTable(["#","Área","Cargo","Personas",f.concepto?"Total (h)":"Extras (h)","Promedio extras (h)"],rankedCargos.map((c,i)=>[int(i+1),esc(areaLabel(c.area)),esc(c.cargo),int(countPeople(c)),decimal(subtotal(c)),countPeople(c)?decimal(c.extra/countPeople(c)):"—"])):empty("No hay cargos con valores superiores a cero para el indicador seleccionado.");
+  const months=m.meses,mx=Math.max(0,...months.map(subtotal)),byMonth=new Map(months.map(x=>[x.mes,x]));
+  const blocks=[];
+  for(let d=monthShift(state.data.desde,0);d<=state.data.hasta;d=monthShift(d,1)){
+    const mm=d.slice(0,7),v=byMonth.get(mm),end=dayShift(monthShift(d,1),-1);
+    const partial=d<state.data.desde||end>state.data.hasta;
+    const monthLabel=new Date(d+"T12:00:00Z").toLocaleDateString("es-CO",{month:"long",year:"numeric",timeZone:"UTC"})+(partial?" (parcial)":"");
+    blocks.push(v?bar(monthLabel,subtotal(v),mx,plural(v.registros,"aprobación","aprobaciones"),f.concepto?claseConcepto(f.concepto):"extra"):'<div class="che-bar-row"><div class="che-bar-label"><span>'+esc(monthLabel)+'</span><small>Sin aprobaciones en los filtros</small></div></div>');
+  }
+  $("cheMeses").innerHTML=blocks.join("")||empty("No hay meses para comparar.");
   const threshold=Number($("cheUmbral").value);
-  $("cheAlertas").innerHTML=threshold>0?table(["Colaborador","Horas extras","Umbral de consulta"],m.ranking.filter(p=>p.extra>=Math.round(threshold*100)).map(p=>[esc(p.empleado),decimal(p.extra)+" h",esc(String(threshold))+" h"])):empty("Configura un umbral de horas extras para el período. No constituye una evaluación de cumplimiento legal.");
+  const thresholdLabel=threshold>0?decimal(Math.round(threshold*100))+" h":"";
+  $("cheAlertas").innerHTML=threshold>0?table(["Colaborador","Horas extras","Umbral de consulta"],m.ranking.filter(p=>p.extra>=Math.round(threshold*100)).map(p=>[personLabel(p),decimal(p.extra)+" h",esc(thresholdLabel)])):empty("Configura un umbral de horas extras para el período. No constituye una evaluación de cumplimiento legal.");
   $("cheResults").hidden=false;$("cheExport").disabled=false;
 }
 function exportExcel(){
-  if(!state.data||!state.model)return;
+  if(!state.data||!state.model||state.datesDirty)return;
   if(!window.XLSX){$("cheError").hidden=false;put("cheError","No se pudo cargar la biblioteca de Excel. Recarga la página.");return;}
   const m=state.model,f=filtros(),wb=XLSX.utils.book_new(),h=n=>n/100;
   const add=(name,rows)=>{const sheet=XLSX.utils.aoa_to_sheet(rows);XLSX.utils.book_append_sheet(wb,sheet,name);};
@@ -176,9 +224,12 @@ function exportExcel(){
   XLSX.writeFile(wb,"Control_HE_AYB_Chef_"+state.data.desde+"_"+state.data.hasta+".xlsx");
 }
 async function init(){
-  presets("mes");$("cheHasta").max=today();
+  presets("anterior");$("cheHasta").max=today();
   $("cheForm").addEventListener("submit",e=>{e.preventDefault();load();});
   $("cheRefresh").addEventListener("click",load);
+  for(const id of ["cheDesde","cheHasta"])$(id).addEventListener("change",markDirty);
+  $("cheReset").addEventListener("click",()=>{$("cheArea").value="";fillCargos();$("cheCargo").value="";$("cheConcepto").value="";$("cheBuscar").value="";$("cheCeros").checked=false;render();});
+  $("cheCollapse").addEventListener("click",()=>{$("cheArbol").querySelectorAll("details[open]").forEach(d=>d.open=false);});
   $("cheExport").addEventListener("click",exportExcel);
   document.querySelectorAll("[data-periodo]").forEach(b=>b.addEventListener("click",()=>{presets(b.dataset.periodo);load();}));
   $("cheArea").addEventListener("change",()=>{fillCargos();render();});
@@ -199,8 +250,8 @@ async function init(){
   });
   // Actualizar al volver a la pestaña; sin escrituras ni suscripciones públicas.
   let last=Date.now();
-  document.addEventListener("visibilitychange",()=>{if(!document.hidden&&state.data&&Date.now()-last>60000){last=Date.now();load();}});
-  state.timer=setInterval(()=>{if(!document.hidden&&state.data&&!state.controller){last=Date.now();load();}},300000);
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden&&state.data&&!state.datesDirty&&Date.now()-last>60000){last=Date.now();load();}});
+  state.timer=setInterval(()=>{if(!document.hidden&&state.data&&!state.datesDirty&&!state.controller){last=Date.now();load();}},300000);
   window.addEventListener("pagehide",()=>{clearInterval(state.timer);state.controller?.abort();});
   await load();
 }
