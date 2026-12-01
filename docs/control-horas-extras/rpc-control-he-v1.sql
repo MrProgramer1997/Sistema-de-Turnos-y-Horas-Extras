@@ -19,7 +19,12 @@ BEGIN
   IF uid IS NULL OR NOT permisos_simples_v720.tiene(ARRAY['control-horas-extras']) THEN
     RAISE EXCEPTION 'Sin permiso para Control de Horas Extras' USING ERRCODE='42501';
   END IF;
-  SELECT u.raw_app_meta_data->'areas_permitidas' INTO areas
+  -- Alcance explícito del módulo, separado de los permisos generales de nómina.
+  SELECT CASE
+    WHEN jsonb_typeof(u.raw_app_meta_data->'control_he_areas_permitidas')='array'
+      THEN u.raw_app_meta_data->'control_he_areas_permitidas'
+    ELSE u.raw_app_meta_data->'areas_permitidas'
+  END INTO areas
   FROM auth.users u JOIN public.nomina_perfiles p ON p.user_id=u.id
   WHERE u.id=uid AND p.activo
     AND lower(p.rol) IN ('administrador','gerencia','nomina','auditor','aprobador')
