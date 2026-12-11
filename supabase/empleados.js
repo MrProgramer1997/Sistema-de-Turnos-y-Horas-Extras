@@ -67,12 +67,26 @@ export async function obtenerEstadosBiotimeEmpleados() {
   return Array.isArray(data) ? data : [];
 }
 
-export async function actualizarEmpleado(id, payload) {
-  const { data, error } = await supabase
-    .from("empleados")
-    .update(payload)
-    .eq("id", id)
-    .select();
+export async function obtenerCatalogoEmpleados() {
+  const { data, error } = await supabase.rpc("consultar_catalogo_empleados_v1");
+  if (error) throw error;
+  return data;
+}
+
+export async function crearCargo(nombre) {
+  const { data, error } = await supabase.rpc("crear_cargo_empleado_v1", { p_nombre: nombre });
+  if (error) throw error;
+  return data;
+}
+
+export async function actualizarEmpleado(id, payload, original) {
+  // La edición debe guardar la ficha y la solicitud ZKTeco en una transacción.
+  // No actualiza roles, contraseñas ni permisos del módulo de Usuarios.
+  const { data, error } = await supabase.rpc("actualizar_empleado_con_biotime_v1", {
+    p_id: id,
+    p_payload: payload,
+    p_original: original
+  });
 
   if (error) {
     throw error;

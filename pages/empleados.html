@@ -452,7 +452,7 @@
           <h2 class="accordion-header">
             <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseNuevoEmpleado" aria-expanded="false" aria-controls="collapseNuevoEmpleado">
               <div>
-                Nuevo empleado
+                <span id="tituloFormulario">Nuevo empleado</span>
                 <div class="accordion-copy">Alta integrada: crea el empleado en el sistema del Club y envía la solicitud a la cola de ZKTeco.</div>
               </div>
             </button>
@@ -464,6 +464,8 @@
               </div>
 
               <form id="formEmpleado" novalidate>
+                <div class="alert-info-soft mb-3"><strong>Base de datos limpia:</strong> registra todos los nombres y datos nuevos en <strong>MAYÚSCULAS</strong>. El sistema convierte automáticamente nombres, apellidos y cargos.</div>
+                <div class="alert alert-primary" id="avisoEdicion" hidden></div>
                 <div class="form-section mb-3">
                   <div class="section-title">🧾 Identificación y nómina</div>
                   <div class="row g-3">
@@ -523,7 +525,13 @@
                     </div>
                     <div class="col-md-8">
                       <label class="form-label required">Cargo</label>
-                      <select class="form-select" id="cargo" required></select>
+                      <div class="input-group">
+                        <input class="form-control text-uppercase" id="cargo" list="cargosDisponibles" maxlength="100" autocomplete="off" required />
+                        <button class="btn btn-outline-primary" type="button" id="btnCrearCargo">Crear cargo</button>
+                      </div>
+                      <datalist id="cargosDisponibles"></datalist>
+                      <div class="field-tip">Escribe para buscar. Para guardar un cargo nuevo en el catálogo, usa «Crear cargo».</div>
+                      <div class="field-tip" id="estadoCargo" role="status"></div>
                     </div>
                     <div class="col-md-4">
                       <label class="form-label">Nombre del cargo</label>
@@ -546,6 +554,7 @@
                       <label class="form-label">Tarjeta número</label>
                       <input type="text" class="form-control" id="tarjeta_numero" maxlength="40" />
                       <div class="field-tip">Opcional. Puede quedar vacío si usará huella/rostro.</div>
+                      <label class="form-check mt-2" id="opcionRetirarTarjeta" hidden><input type="checkbox" class="form-check-input" id="retirarTarjeta" /> Retirar la tarjeta asignada en ZKTeco</label>
                     </div>
                   </div>
                 </div>
@@ -565,13 +574,14 @@
                       <label class="form-label">Código compañía</label>
                       <input type="text" class="form-control" id="codigo_compania" value="1" readonly />
                     </div>
-                    <div class="col-md-2">
-                      <label class="form-label">Código de área</label>
-                      <input type="text" class="form-control" id="codigo_area" value="3,4,5,6,7" readonly />
+                    <div class="col-12">
+                      <label class="form-label" id="lblBiometricos">Biométricos en los que puede marcar</label>
+                      <div class="form-control" id="biometricosNombres">Consultando biométricos...</div>
+                      <input type="hidden" id="codigo_area" value="3,4,5,6,7" />
                     </div>
                     <div class="col-12">
                       <div class="alert-info-soft mb-0">
-                        <strong>Habilitación biométrica:</strong> el colaborador se solicita para Portería, Piscina, Hoyo 19, Tenis y Bodega/Administración. La huella y el rostro se enrolan posteriormente.
+                        <strong>Habilitación biométrica:</strong> al crear se conservan los biométricos habilitados por el conector. Al editar se mantienen las asignaciones actuales de BioTime. La huella y el rostro se enrolan presencialmente.
                       </div>
                     </div>
                   </div>
@@ -598,6 +608,7 @@
                 <div class="sticky-actions mt-4 d-flex gap-2 flex-wrap">
                   <button type="submit" class="btn btn-primary" id="btnGuardar">Guardar empleado</button>
                   <button type="button" class="btn btn-outline-secondary" id="btnLimpiar">Limpiar</button>
+                  <button type="button" class="btn btn-outline-secondary" id="btnCancelarEdicion" hidden>Cancelar edición</button>
                 </div>
               </form>
             </div>
@@ -682,11 +693,12 @@
                   <th>Estado</th>
                   <th>ZKTeco</th>
                   <th>Fecha ingreso</th>
+                  <th>Acciones</th>
                 </tr>
               </thead>
               <tbody id="tablaEmpleados">
                 <tr>
-                  <td colspan="9" class="text-center text-muted py-4">Cargando...</td>
+                  <td colspan="10" class="text-center text-muted py-4">Cargando...</td>
                 </tr>
               </tbody>
             </table>
@@ -704,8 +716,11 @@
       crearEmpleado,
       existeEmpleadoPorCedula,
       obtenerEmpleados,
-      obtenerEstadosBiotimeEmpleados
-    } from "../supabase/empleados.js?v=empleados-zkteco-20260910-v5";
+      obtenerEstadosBiotimeEmpleados,
+      obtenerCatalogoEmpleados,
+      crearCargo,
+      actualizarEmpleado
+    } from "../supabase/empleados.js?v=empleados-cargos-20261211-v1";
 
     const AREAS_SISTEMA = [
       "Alimentos y Bebidas",
@@ -721,33 +736,148 @@
       "Otros"
     ];
 
-    // Códigos documentados en la plantilla operativa suministrada por el Club.
-    // Para departamentos no incluidos en esa plantilla el código debe ser confirmado por Nómina/ZKTeco.
-    const CODIGOS_DEPARTAMENTO_ZKTECO = {
-      "DIRECCION ADMINISTRATIVA": "02",
-      "DIRECCION DEPORTES": "03",
-      "DIRECCION ALIMENTOS Y BEBIDAS": "05",
-      "COORDINACION MANTENIMIENTO": "07",
-      "SERVICIOS GENERALES": "09"
-    };
-
-    const CENTROS_BASE = [
-      "COMERCIAL Y MERCADEO",
-      "COORDINACION CAMPO",
-      "COORDINACION MANTENIMIENTO",
-      "DIRECCION ADMINISTRATIVA",
-      "DIRECCION ALIMENTOS Y BEBIDAS",
-      "DIRECCION DEPORTES",
-      "EVENTOS Y SERVICIOS",
-      "INFRAESTRUCTURA",
-      "JUBILADOS",
-      "SERVICIOS GENERALES"
+    // Catálogo oficial suministrado por Bienestar/Nómina el 06-oct-2026.
+    // Los códigos cortos corresponden a departamentos ZKTeco y los códigos largos a centros de costos.
+    const ESTRUCTURA_ZKTECO = [
+      { codigo: "01", departamento: "COMERCIAL Y MERCADEO", area: "Comercial y Mercadeo", centros: [
+        { codigo: "01001", nombre: "COMERCIAL Y MERCADEO" }
+      ]},
+      { codigo: "02", departamento: "DIRECCION ADMINISTRATIVA", area: "Dirección Administrativa", centros: [
+        { codigo: "02001", nombre: "DIRECCION ADMINISTRATIVA" }
+      ]},
+      { codigo: "03", departamento: "DIRECCION DEPORTES", area: "Deportes", centros: [
+        { codigo: "03002", nombre: "DIRECCION DEPORTES" },
+        { codigo: "03003", nombre: "DIRECCION DEPORTES" },
+        { codigo: "03004", nombre: "DIRECCION DEPORTES" },
+        { codigo: "03005", nombre: "DIRECCION DEPORTES" },
+        { codigo: "03009", nombre: "DIRECCION DEPORTES" },
+        { codigo: "03010", nombre: "DIRECCION DEPORTES" }
+      ]},
+      { codigo: "04", departamento: "EVENTOS Y SERVICIOS", area: "Eventos y Servicios", centros: [
+        { codigo: "04001", nombre: "EVENTOS Y SERVICIOS" }
+      ]},
+      { codigo: "05", departamento: "DIRECCION ALIMENTOS Y BEBIDAS", area: "Alimentos y Bebidas", centros: [
+        { codigo: "05001", nombre: "DIRECCION ALIMENTOS Y BEBIDAS" }
+      ]},
+      { codigo: "06", departamento: "COORDINACION CAMPO", area: "Campo", centros: [
+        { codigo: "06001", nombre: "COORDINACION CAMPO" }
+      ]},
+      { codigo: "07", departamento: "COORDINACION MANTENIMIENTO", area: "Mantenimiento", centros: [
+        { codigo: "07001", nombre: "COORDINACION MANTENIMIENTO" }
+      ]},
+      { codigo: "08", departamento: "INFRAESTRUCTURA", area: "Infraestructura", centros: [
+        { codigo: "08001", nombre: "INFRAESTRUCTURA" }
+      ]},
+      { codigo: "09", departamento: "SERVICIOS GENERALES", area: "Servicios Generales", centros: [
+        { codigo: "09001", nombre: "SERVICIOS GENERALES" }
+      ]},
+      { codigo: "019", departamento: "JUBILADOS", area: "Jubilados", centros: [
+        { codigo: "019001", nombre: "JUBILADOS" }
+      ]}
     ];
+
+    const CODIGOS_DEPARTAMENTO_ZKTECO = Object.fromEntries(
+      ESTRUCTURA_ZKTECO.map(item => [item.departamento, item.codigo])
+    );
 
     let usuarioActual = null;
     let empleadosMemoria = [];
     let estadosBiotime = new Map();
     let estadosBiotimeCargando = false;
+    let catalogo = { cargos: [], biometricos: [], fichas: [], puede_editar: false };
+    let empleadoEdicion = null;
+    let tarjetaOriginal = "";
+
+    const CAMPOS_FICHA = ['id','codigo','cedula','nombres','apellidos','cargo','centro_costos','area','telefono','correo','fecha_ingreso','estado'];
+    function escapar(valor) {
+      return String(valor ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    async function registrarCargo() {
+      const boton = document.getElementById('btnCrearCargo');
+      const nombre = texto(document.getElementById('cargo').value).toUpperCase();
+      if (!nombre) { document.getElementById('estadoCargo').textContent = 'Escribe primero el nombre completo del nuevo cargo.'; return; }
+      boton.disabled = true;
+      try {
+        const data = await crearCargo(nombre);
+        catalogo.cargos = valoresUnicosMayuscula([...catalogo.cargos, data.nombre]);
+        pintarCargos();
+        document.getElementById('cargo').value = data.nombre;
+        actualizarNombreCargo();
+        document.getElementById('estadoCargo').textContent = `Cargo disponible: ${data.nombre}`;
+      } catch (error) { document.getElementById('estadoCargo').textContent = error.message; }
+      finally { boton.disabled = !catalogo.puede_editar; }
+    }
+
+    function pintarCargos() {
+      const cargos = valoresUnicosMayuscula([...catalogo.cargos, ...empleadosMemoria.map(e => e.cargo)]);
+      document.getElementById('cargosDisponibles').replaceChildren(...cargos.map(v => new Option(v, v)));
+    }
+
+    async function cargarCatalogo() {
+      catalogo = await obtenerCatalogoEmpleados();
+      pintarCargos();
+      document.getElementById('btnCrearCargo').disabled = !catalogo.puede_editar;
+      document.getElementById('btnGuardar').disabled = !catalogo.puede_editar;
+      const vistos = new Set();
+      const nombres = (catalogo.biometricos || []).filter(b => {
+        const clave = `${b.codigo}|${b.biometrico}`;
+        if (vistos.has(clave)) return false;
+        vistos.add(clave); return true;
+      }).map(b => `${b.codigo} · ${b.biometrico || b.nombre}`);
+      document.getElementById('biometricosNombres').textContent = nombres.join(' | ') || 'Sin catálogo disponible';
+      aplicarFiltrosYRenderizar();
+    }
+
+    function editarEmpleado(id) {
+      if (!catalogo.puede_editar) return;
+      const emp = empleadosMemoria.find(e => e.id === id);
+      if (!emp) return;
+      limpiarFormulario();
+      empleadoEdicion = Object.fromEntries(CAMPOS_FICHA.map(c => [c, emp[c] ?? null]));
+      const ficha = (catalogo.fichas || []).find(f => f.empleado_id === id)?.payload || {};
+      for (const campo of ['cedula','codigo','nombres','apellidos','cargo','area','telefono','correo','fecha_ingreso']) {
+        const input = document.getElementById(campo);
+        const valor = emp[campo] || '';
+        if (input.tagName === 'SELECT' && valor && ![...input.options].some(o => o.value === valor)) input.add(new Option(valor,valor));
+        input.value = valor;
+      }
+      const departamento = ficha.nombre_departamento || emp.centro_costos;
+      const selectDepto = document.getElementById('departamento');
+      if (departamento && ![...selectDepto.options].some(o => o.value === departamento)) selectDepto.add(new Option(departamento,departamento));
+      selectDepto.value = departamento || '';
+      actualizarDepartamento();
+      const centro = document.getElementById('centro_costos');
+      if (ficha.codigo_centro_costos) centro.value = ficha.codigo_centro_costos;
+      else if (centro.options.length > 2) centro.value = '';
+      if (!centro.value && emp.centro_costos && centro.options.length === 1) {
+        const opt = new Option(emp.centro_costos, ficha.codigo_centro_costos || emp.centro_costos);
+        opt.dataset.nombre = emp.centro_costos; centro.add(opt); centro.value = opt.value;
+      }
+      actualizarCentroCostos();
+      document.getElementById('codigo_departamento').value = ficha.codigo_departamento || CODIGOS_DEPARTAMENTO_ZKTECO[departamento] || '';
+      document.getElementById('codigo_departamento').readOnly = false;
+      document.getElementById('codigo_centro_costos').readOnly = false;
+      document.getElementById('estado').value = String(emp.estado);
+      document.getElementById('tipo_personal').value = ficha.tipo_personal || (/^9\d{5}$/.test(emp.codigo || '') ? 'extra' : 'nomina');
+      document.getElementById('tipo_personal').disabled = true;
+      document.getElementById('codigo').readOnly = false;
+      document.getElementById('codigo').required = true;
+      document.getElementById('tarjeta_numero').value = ficha.tarjeta_numero || '';
+      tarjetaOriginal = document.getElementById('tarjeta_numero').value;
+      actualizarNombreCargo();
+      document.getElementById('area').value = emp.area || '';
+      const aviso = document.getElementById('avisoEdicion');
+      aviso.textContent = `Editando a ${nombreCompleto(emp)}. Los cambios se guardan y se envían a ZKTeco. Las asignaciones biométricas actuales se conservan.`;
+      aviso.hidden = false;
+      document.getElementById('tituloFormulario').textContent = 'Editar empleado';
+      document.getElementById('btnGuardar').textContent = 'Guardar cambios y sincronizar';
+      document.getElementById('btnCancelarEdicion').hidden = false;
+      document.getElementById('opcionRetirarTarjeta').hidden = false;
+      document.getElementById('tarjeta_numero').placeholder = 'Sin cambios: conserva la tarjeta actual';
+      document.getElementById('lblBiometricos').textContent = 'Biométricos del Club (se conserva la asignación actual del empleado)';
+      bootstrap.Collapse.getOrCreateInstance(document.getElementById('collapseNuevoEmpleado'), {toggle:false}).show();
+    }
 
     function mostrarAlerta(mensaje, tipo = "success") {
       const contenedor = document.getElementById("contenedorAlertas");
@@ -859,45 +989,80 @@
     }
 
     function cargarCatalogosLaborales() {
-      const centros = valoresUnicosMayuscula([
-        ...CENTROS_BASE,
-        ...empleadosMemoria.map(e => e.centro_costos)
-      ]).filter(v => v !== "DEPARTAMENTO" && v !== "ALIMENTOS Y BEBIDAS");
+      const departamentoActual = texto(document.getElementById("departamento").value).toUpperCase();
+      const centroActual = texto(document.getElementById("centro_costos").value);
+      const cargos = valoresUnicosMayuscula([...catalogo.cargos, ...empleadosMemoria.map(e => e.cargo)]);
 
-      const cargos = valoresUnicosMayuscula(empleadosMemoria.map(e => e.cargo));
-      const departamentos = valoresUnicosMayuscula([
-        ...centros,
-        ...Object.keys(CODIGOS_DEPARTAMENTO_ZKTECO)
-      ]);
-
-      const selectCentro = document.getElementById("centro_costos");
       const selectDepartamento = document.getElementById("departamento");
-      const selectCargo = document.getElementById("cargo");
+      const datalistCargos = document.getElementById("cargosDisponibles");
 
-      selectCentro.innerHTML = `<option value="">SELECCIONA CENTRO DE COSTOS</option>` +
-        centros.map(v => `<option value="${v}">${v}</option>`).join("");
       selectDepartamento.innerHTML = `<option value="">SELECCIONA DEPARTAMENTO</option>` +
-        departamentos.map(v => `<option value="${v}">${v}</option>`).join("");
-      selectCargo.innerHTML = `<option value="">SELECCIONA CARGO</option>` +
-        cargos.map(v => `<option value="${v}">${v}</option>`).join("");
+        ESTRUCTURA_ZKTECO.map(item =>
+          `<option value="${item.departamento}">${item.codigo} · ${item.departamento}</option>`
+        ).join("");
+
+      if (departamentoActual && ESTRUCTURA_ZKTECO.some(item => item.departamento === departamentoActual)) {
+        selectDepartamento.value = departamentoActual;
+      }
+
+      datalistCargos.innerHTML = cargos.map(v => `<option value="${v}"></option>`).join("");
+      cargarCentrosDepartamento(selectDepartamento.value, centroActual);
+      actualizarDepartamento(false);
     }
 
-    function actualizarDepartamento() {
-      const departamento = texto(document.getElementById("departamento").value).toUpperCase();
-      const codigo = CODIGOS_DEPARTAMENTO_ZKTECO[departamento] || "";
-      const inputCodigo = document.getElementById("codigo_departamento");
-      inputCodigo.value = codigo;
-      inputCodigo.readOnly = Boolean(codigo);
-      inputCodigo.placeholder = codigo ? "" : "INGRESA CÓDIGO ZKTECO";
+    function obtenerEstructuraDepartamento(departamento) {
+      const clave = texto(departamento).toUpperCase();
+      return ESTRUCTURA_ZKTECO.find(item => item.departamento === clave) || null;
+    }
 
-      const centro = document.getElementById("centro_costos");
-      if (!centro.value && [...centro.options].some(o => o.value === departamento)) {
-        centro.value = departamento;
+    function cargarCentrosDepartamento(departamento, centroPreferido = "") {
+      const selectCentro = document.getElementById("centro_costos");
+      const estructura = obtenerEstructuraDepartamento(departamento);
+      const centros = estructura?.centros || [];
+      const previo = texto(centroPreferido || selectCentro.value);
+
+      selectCentro.innerHTML = `<option value="">SELECCIONA CENTRO DE COSTOS</option>` +
+        centros.map(centro =>
+          `<option value="${centro.codigo}" data-nombre="${centro.nombre}">${centro.codigo} · ${centro.nombre}</option>`
+        ).join("");
+
+      if (previo && centros.some(centro => centro.codigo === previo)) {
+        selectCentro.value = previo;
+      } else if (centros.length === 1) {
+        selectCentro.value = centros[0].codigo;
       }
+
+      actualizarCentroCostos();
+    }
+
+    function actualizarDepartamento(actualizarCentros = true) {
+      const departamento = texto(document.getElementById("departamento").value).toUpperCase();
+      const estructura = obtenerEstructuraDepartamento(departamento);
+      const inputCodigo = document.getElementById("codigo_departamento");
+      inputCodigo.value = estructura?.codigo || "";
+      inputCodigo.readOnly = true;
+      inputCodigo.placeholder = estructura ? "" : "SELECCIONA DEPARTAMENTO";
+
+      if (estructura) {
+        const selectArea = document.getElementById("area");
+        if ([...selectArea.options].some(o => o.value === estructura.area)) {
+          selectArea.value = estructura.area;
+        }
+      }
+
+      if (actualizarCentros) cargarCentrosDepartamento(departamento);
+    }
+
+    function actualizarCentroCostos() {
+      const selectCentro = document.getElementById("centro_costos");
+      const inputCodigo = document.getElementById("codigo_centro_costos");
+      inputCodigo.value = texto(selectCentro.value);
+      inputCodigo.readOnly = true;
     }
 
     function actualizarNombreCargo() {
-      document.getElementById("nombre_cargo").value = texto(document.getElementById("cargo").value).toUpperCase();
+      forzarMayusculaInput('cargo');
+      document.getElementById("nombre_cargo").value = texto(document.getElementById('cargo').value).replace(/\s+/g,' ');
     }
 
     function actualizarModoCodigoNomina() {
@@ -939,9 +1104,10 @@
       const apellidos = texto(document.getElementById("apellidos").value).toUpperCase();
       const departamento = texto(document.getElementById("departamento").value).toUpperCase();
       const codigo_departamento = texto(document.getElementById("codigo_departamento").value).toUpperCase();
-      const centro_costos = texto(document.getElementById("centro_costos").value).toUpperCase();
-      const codigo_centro_costos = texto(document.getElementById("codigo_centro_costos").value).toUpperCase();
-      const cargo = texto(document.getElementById("cargo").value).toUpperCase();
+      const selectCentro = document.getElementById("centro_costos");
+      const centro_costos = texto(selectCentro.selectedOptions[0]?.dataset.nombre).toUpperCase();
+      const codigo_centro_costos = texto(document.getElementById('codigo_centro_costos').value).toUpperCase();
+      const cargo = texto(document.getElementById("cargo").value).replace(/\s+/g,' ').toUpperCase();
       const nombre_cargo = texto(document.getElementById("nombre_cargo").value).toUpperCase() || cargo;
       const telefono = texto(document.getElementById("telefono").value);
       const correo = texto(document.getElementById("correo").value).toLowerCase();
@@ -953,7 +1119,7 @@
       const estado = aBoolean(document.getElementById("estado").value);
       const area = texto(document.getElementById("area").value) || null;
       const fecha_ingreso = texto(document.getElementById("fecha_ingreso").value) || null;
-      const codigo = tipo_personal === "extra" ? null : codigoManual;
+      const codigo = tipo_personal === "extra" && !empleadoEdicion ? null : codigoManual;
 
       const errores = [];
       if (!cedula) errores.push("La cédula / Empleado ID es obligatoria.");
@@ -962,7 +1128,7 @@
       if (!departamento) errores.push("Selecciona el departamento.");
       if (!codigo_departamento) errores.push("El código de departamento es obligatorio para ZKTeco.");
       if (!centro_costos) errores.push("Selecciona el centro de costos.");
-      if (!cargo) errores.push("Selecciona el cargo.");
+      if (!cargo) errores.push("Selecciona o escribe el cargo.");
       if (!fecha_ingreso) errores.push("La fecha de contratación es obligatoria.");
       if (tipo_personal === "nomina" && !codigo) errores.push("El código de nómina es obligatorio para empleados de nómina.");
 
@@ -1022,15 +1188,15 @@
       if (!z && estadosBiotimeCargando) return `<span class="zk-badge zk-procesando">↻ Consultando...</span>`;
       if (!z) return `<span class="zk-badge zk-sin-solicitud">Sin solicitud nueva</span>`;
       const e = texto(z.estado).toLowerCase();
-      if (e === "procesado") return `<span class="zk-badge zk-procesado">✓ Creado en ZKTeco</span>`;
+      if (e === "procesado") return `<span class="zk-badge zk-procesado">✓ Sincronizado con ZKTeco</span>`;
       if (e === "procesando") return `<span class="zk-badge zk-procesando">↻ Sincronizando</span>`;
-      if (e === "error") return `<span class="zk-badge zk-error" title="${texto(z.ultimo_error)}">✕ Error ZKTeco</span>`;
+      if (e === "error") return `<span class="zk-badge zk-error" title="${escapar(z.ultimo_error)}">✕ Error ZKTeco</span>`;
       return `<span class="zk-badge zk-pendiente">⏳ Pendiente ZKTeco</span>`;
     }
 
     async function guardarEmpleado(event) {
       event.preventDefault();
-      if (!puedeCrearEmpleados(usuarioActual)) {
+      if (!catalogo.puede_editar) {
         mostrarAlerta("Tu usuario no tiene permisos para registrar empleados.", "danger");
         return;
       }
@@ -1046,16 +1212,23 @@
           return;
         }
 
-        const yaExiste = await validarCedulaExistente(payload.cedula);
+        const yaExiste = (!empleadoEdicion || payload.cedula !== empleadoEdicion.cedula)
+          && await validarCedulaExistente(payload.cedula);
         if (yaExiste) {
           mostrarAlerta("Ya existe un empleado con esa cédula.", "warning");
           return;
         }
 
-        const data = await crearEmpleado(payload);
+        const editando = Boolean(empleadoEdicion);
+        if (editando && document.getElementById('retirarTarjeta').checked) payload.tarjeta_numero = null;
+        else if (editando && document.getElementById('tarjeta_numero').value === tarjetaOriginal) delete payload.tarjeta_numero;
+        if (!catalogo.cargos.includes(payload.cargo)) await crearCargo(payload.cargo);
+        const data = editando
+          ? await actualizarEmpleado(empleadoEdicion.id, payload, empleadoEdicion)
+          : await crearEmpleado(payload);
         console.log("Empleado y solicitud ZKTeco creados:", data);
         const codigoCreado = texto(data?.codigo_nomina || payload.codigo_nomina || "");
-        mostrarAlerta(`✓ Empleado creado correctamente.<br><strong>Código de nómina:</strong> ${codigoCreado || "generado"}<br><strong>ZKTeco:</strong> solicitud enviada; queda pendiente la sincronización y luego el registro presencial de huella/rostro.`, "success");
+        mostrarAlerta(`✓ Empleado ${editando ? 'actualizado' : 'creado'} correctamente.<br><strong>Código de nómina:</strong> ${escapar(codigoCreado) || "generado"}<br><strong>ZKTeco:</strong> solicitud enviada; consulta el estado de sincronización en el listado.`, "success");
         const cedulaCreada = payload.cedula;
         limpiarFormulario();
         await cargarEmpleados();
@@ -1065,10 +1238,10 @@
         collapseListado.show();
       } catch (error) {
         console.error(error);
-        mostrarAlerta("No se pudo registrar el empleado: " + error.message, "danger");
+        mostrarAlerta("No se pudo guardar el empleado: " + escapar(error.message), "danger");
       } finally {
-        boton.disabled = false;
-        boton.textContent = "Guardar empleado";
+        boton.disabled = !catalogo.puede_editar;
+        boton.textContent = empleadoEdicion ? 'Guardar cambios y sincronizar' : 'Guardar empleado';
       }
     }
 
@@ -1166,7 +1339,7 @@
     async function cargarEmpleados() {
       const tabla = document.getElementById("tablaEmpleados");
       try {
-        tabla.innerHTML = `<tr><td colspan="9" class="text-center text-muted py-4">Cargando empleados...</td></tr>`;
+        tabla.innerHTML = `<tr><td colspan="10" class="text-center text-muted py-4">Cargando empleados...</td></tr>`;
         empleadosMemoria = await obtenerEmpleados();
         cargarCatalogosLaborales();
         estadosBiotime = new Map();
@@ -1176,7 +1349,7 @@
         console.error("Error cargando empleados:", error);
         tabla.innerHTML = `
           <tr>
-            <td colspan="9" class="text-center text-danger py-4">
+            <td colspan="10" class="text-center text-danger py-4">
               No fue posible cargar el listado de empleados.<br>
               <small>${texto(error?.message) || "Error de conexión o permisos."}</small>
             </td>
@@ -1193,26 +1366,38 @@
       contador.textContent = `${lista.length} registro(s)`;
 
       if (!lista.length) {
-        tabla.innerHTML = `<tr><td colspan="9" class="text-center text-muted py-4">No hay empleados para mostrar.</td></tr>`;
+        tabla.innerHTML = `<tr><td colspan="10" class="text-center text-muted py-4">No hay empleados para mostrar.</td></tr>`;
         return;
       }
 
       tabla.innerHTML = lista.map(emp => `
         <tr>
-          <td>${emp.codigo || ""}</td>
-          <td>${emp.cedula || ""}</td>
-          <td><strong>${nombreCompleto(emp)}</strong></td>
-          <td>${obtenerAreaOperativa(emp)}</td>
-          <td>${emp.cargo || ""}</td>
-          <td>${emp.centro_costos || ""}</td>
+          <td>${escapar(emp.codigo)}</td>
+          <td>${escapar(emp.cedula)}</td>
+          <td><strong>${escapar(nombreCompleto(emp))}</strong></td>
+          <td>${escapar(obtenerAreaOperativa(emp))}</td>
+          <td>${escapar(emp.cargo)}</td>
+          <td>${escapar(emp.centro_costos)}</td>
           <td>${pintarEstado(emp.estado)}</td>
           <td>${pintarEstadoBiotime(emp)}</td>
           <td>${formatearFecha(emp.fecha_ingreso)}</td>
+          <td>${catalogo.puede_editar ? `<button type="button" class="btn btn-sm btn-outline-primary" data-editar="${escapar(emp.id)}">Editar</button>` : ''}</td>
         </tr>
       `).join("");
     }
 
     function limpiarFormulario() {
+      empleadoEdicion = null;
+      tarjetaOriginal = '';
+      document.getElementById('tipo_personal').disabled = false;
+      document.getElementById('avisoEdicion').hidden = true;
+      document.getElementById('btnCancelarEdicion').hidden = true;
+      document.getElementById('tituloFormulario').textContent = 'Nuevo empleado';
+      document.getElementById('btnGuardar').textContent = 'Guardar empleado';
+      document.getElementById('estadoCargo').textContent = '';
+      document.getElementById('opcionRetirarTarjeta').hidden = true;
+      document.getElementById('tarjeta_numero').placeholder = '';
+      document.getElementById('lblBiometricos').textContent = 'Biométricos en los que puede marcar';
       document.getElementById("formEmpleado").reset();
       document.getElementById("estado").value = "true";
       document.getElementById("tipo_personal").value = "nomina";
@@ -1227,19 +1412,27 @@
       document.getElementById("nombre_cargo").value = "";
       document.getElementById("area").value = "";
       actualizarModoCodigoNomina();
+      document.getElementById('biometricosNombres').textContent = (catalogo.biometricos || []).map(b => `${b.codigo} · ${b.biometrico || b.nombre}`).join(' | ') || 'Consultando biométricos...';
     }
 
     function bindEventos() {
       document.getElementById("formEmpleado").addEventListener("submit", guardarEmpleado);
       document.getElementById("btnLimpiar").addEventListener("click", limpiarFormulario);
-      document.getElementById("btnRecargar").addEventListener("click", cargarEmpleados);
+      document.getElementById('btnCancelarEdicion').addEventListener('click', limpiarFormulario);
+      document.getElementById('btnCrearCargo').addEventListener('click', registrarCargo);
+      document.getElementById('tablaEmpleados').addEventListener('click', event => {
+        const boton = event.target.closest('[data-editar]');
+        if (boton) editarEmpleado(boton.dataset.editar);
+      });
+      document.getElementById("btnRecargar").addEventListener("click", async () => { limpiarFormulario(); await cargarEmpleados(); await cargarCatalogo(); });
       document.getElementById("filtroBusqueda").addEventListener("input", aplicarFiltrosYRenderizar);
       document.getElementById("filtroArea").addEventListener("change", aplicarFiltrosYRenderizar);
       document.getElementById("filtroEstado").addEventListener("change", aplicarFiltrosYRenderizar);
       document.getElementById("tipo_personal").addEventListener("change", actualizarModoCodigoNomina);
       document.getElementById("departamento").addEventListener("change", actualizarDepartamento);
-      document.getElementById("cargo").addEventListener("change", actualizarNombreCargo);
-      ["nombres", "apellidos", "codigo_departamento", "codigo_centro_costos"].forEach(id => {
+      document.getElementById('centro_costos').addEventListener('change', actualizarCentroCostos);
+      document.getElementById("cargo").addEventListener("input", actualizarNombreCargo);
+      ["nombres", "apellidos", "cargo", "codigo_departamento", "codigo_centro_costos"].forEach(id => {
         document.getElementById(id)?.addEventListener("input", () => forzarMayusculaInput(id));
       });
 
@@ -1273,6 +1466,8 @@
       cargarSelectAreas();
       limpiarFormulario();
       await cargarEmpleados();
+      try { await cargarCatalogo(); }
+      catch (error) { mostrarAlerta('No se pudo cargar el catálogo de Nómina: ' + escapar(error.message), 'warning'); }
     }
 
     init().catch(error => {
@@ -1281,7 +1476,7 @@
       if (tabla) {
         tabla.innerHTML = `
           <tr>
-            <td colspan="9" class="text-center text-danger py-4">
+            <td colspan="10" class="text-center text-danger py-4">
               No fue posible inicializar el módulo de Empleados.<br>
               <small>${texto(error?.message) || "Revisa la consola del navegador."}</small>
             </td>
