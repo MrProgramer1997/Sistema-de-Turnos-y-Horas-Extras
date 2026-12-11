@@ -1,6 +1,7 @@
 require("dotenv").config();
 
 const { createClient } = require("@supabase/supabase-js");
+const { createHash } = require("crypto");
 
 const BIOTIME_URL = process.env.BIOTIME_URL;
 const BIOTIME_USERNAME = process.env.BIOTIME_USERNAME;
@@ -68,6 +69,71 @@ async function getDepartment(token, deptCode) {
   return department;
 }
 
+function normalizeKey(value) {
+  return text(value)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ")
+    .toUpperCase();
+}
+
+function positionCode(positionName) {
+  const digest = createHash("sha256").update(normalizeKey(positionName)).digest("hex").slice(0, 10).toUpperCase();
+  return `CCP${digest}`;
+}
+
+async function findPositionByName(token, positionName) {
+  const wanted = normalizeKey(positionName);
+  if (!wanted) return null;
+
+  // Paginar el catálogo completo evita duplicar cargos por filtros sensibles a mayúsculas.
+  for (let page = 1; page <= 1000; page++) {
+    const response = await fetch(`${BIOTIME_URL}/personnel/api/positions/?page=${page}&page_size=100`, {
+      headers: { Authorization: `JWT ${token}` },
+    });
+    if (!response.ok) throw new Error(`Error consultando cargos BioTime: HTTP ${response.status}`);
+    const result = await response.json();
+    const found = (result.data || []).find((p) => normalizeKey(p.position_name) === wanted);
+    if (found) return found;
+    if (!result.next || result.next === "null") return null;
+  }
+  throw new Error("El catálogo de cargos excedió el límite de paginación.");
+}
+
+async function createPosition(token, positionName) {
+  const payload = {
+    position_code: positionCode(positionName),
+    position_name: text(positionName).toUpperCase(),
+  };
+
+  const response = await fetch(`${BIOTIME_URL}/personnel/api/positions/`, {
+    method: "POST",
+    headers: { Authorization: `JWT ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const body = await response.text();
+
+  if (!response.ok) {
+    // Si el codigo ya existia por una ejecucion anterior/interrumpida,
+    // volvemos a consultar por nombre antes de declarar error.
+    const existing = await findPositionByName(token, positionName);
+    if (existing) return existing;
+    throw new Error(`Error creando cargo BioTime ${payload.position_name}: HTTP ${response.status} - ${body}`);
+  }
+
+  try {
+    return JSON.parse(body);
+  } catch {
+    return await findPositionByName(token, positionName);
+  }
+}
+
+async function getOrCreatePosition(token, positionName) {
+  const name = text(positionName);
+  if (!name) return null;
+  return (await findPositionByName(token, name)) || (await createPosition(token, name));
+}
+
 async function getActiveAreaIds() {
   const { data, error } = await supabase
     .from("biotime_terminales")
@@ -79,25 +145,27 @@ async function getActiveAreaIds() {
   return ids;
 }
 
-function buildEmployeePayload(item, department, areaIds) {
+function buildEmployeePayload(item, department, areaIds, position, existing = null) {
   const p = item.payload || {};
   const names = splitName(item.nombre);
-  return {
+  const payload = {
     emp_code: text(item.emp_code),
     first_name: text(p.nombres) || names.first_name,
     last_name: text(p.apellidos) || names.last_name,
     department: department.id,
     company: Number(p.codigo_empresa || 1),
     area: areaIds,
-    hire_date: text(p.fecha_contratacion) || new Date().toISOString().slice(0, 10),
     emp_status: item.activo === false ? 2 : 1,
     mobile: text(p.celular || item.telefono) || null,
     email: text(p.correo_electronico) || null,
     payroll_code: text(p.codigo_nomina) || null,
-    enable_att: true,
-    enable_overtime: false,
-    enable_holiday: true,
   };
+  if (position?.id) payload.position = position.id;
+  if (text(p.fecha_contratacion)) payload.hire_date = text(p.fecha_contratacion);
+  else if (!existing) payload.hire_date = new Date().toISOString().slice(0, 10);
+  if (Object.hasOwn(p, "tarjeta_numero")) payload.card_no = text(p.tarjeta_numero) || null;
+  if (!existing) Object.assign(payload, { enable_att: true, enable_overtime: false, enable_holiday: true });
+  return payload;
 }
 
 async function createBioEmployee(token, payload) {
@@ -121,11 +189,12 @@ async function updateBioEmployee(token, existing, payload) {
 }
 
 async function markProcessing(item) {
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("biotime_personas_sync_queue")
     .update({ estado: "procesando", intentos: Number(item.intentos || 0) + 1, updated_at: new Date().toISOString() })
-    .eq("id", item.id);
+    .eq("id", item.id).eq("estado", "pendiente").select("id");
   if (error) throw error;
+  return Boolean(data?.length);
 }
 
 async function markSuccess(item, bioEmployee) {
@@ -159,6 +228,12 @@ async function markError(item, message) {
 async function main() {
   console.log("SINCRONIZACION PERSONAS PENDIENTES -> BIOTIME");
   const token = await getToken();
+  // Señal de versión para verificar que el despliegue automático sí llegó al servidor.
+  const { error: versionError } = await supabase.from("biotime_sync_log").insert({
+    tipo: "personas_cargos_v2", estado: "ok", inicio: new Date().toISOString(), fin: new Date().toISOString(),
+    detalle: "Conector empleados/cargos v2 cargado; autenticación BioTime correcta.",
+  });
+  if (versionError) throw versionError;
   const queue = await getPendingQueue();
   console.log(`Pendientes: ${queue.length}`);
   if (!queue.length) return;
@@ -169,13 +244,26 @@ async function main() {
   let errors = 0;
   for (const item of queue) {
     try {
-      await markProcessing(item);
+      if (!await markProcessing(item)) continue;
       const p = item.payload || {};
       const deptCode = text(p.codigo_departamento) || (item.origen === "cocina_externo" ? "05" : "");
       if (!deptCode) throw new Error("La solicitud no contiene codigo_departamento.");
       const department = await getDepartment(token, deptCode);
-      const payload = buildEmployeePayload(item, department, areaIds);
-      const existing = await findBioEmployee(token, item.emp_code);
+      const cargo = text(p.nombre_cargo || p.cargo || item.cargo);
+      const position = cargo ? await getOrCreatePosition(token, cargo) : null;
+      if (cargo && !position?.id) throw new Error(`No se pudo resolver el cargo BioTime: ${cargo}`);
+      let existing = await findBioEmployee(token, item.emp_code);
+      const previousCode = text(p.emp_code_anterior);
+      if (previousCode && previousCode !== text(item.emp_code)) {
+        const previous = await findBioEmployee(token, previousCode);
+        if (existing && previous && Number(existing.id) !== Number(previous.id)) throw new Error("La nueva cédula pertenece a otra persona en BioTime.");
+        existing = previous || existing;
+      }
+      if (p.accion === "actualizacion" && !existing) throw new Error("No se encontró la persona en BioTime; se conserva la solicitud en error para revisión.");
+      const assignedIds = (existing?.area || []).map(a => Number(a.id ?? a)).filter(id => Number.isFinite(id) && id > 0);
+      const desiredAreas = p.conservar_biometricos && existing ? assignedIds : areaIds;
+      if (!desiredAreas.length) throw new Error("El empleado no tiene áreas biométricas verificadas; revisa su ficha en BioTime.");
+      const payload = buildEmployeePayload(item, department, desiredAreas, position, existing);
       if (existing) {
         await updateBioEmployee(token, existing, payload);
       } else {
@@ -184,8 +272,14 @@ async function main() {
       const verified = await findBioEmployee(token, item.emp_code);
       if (!verified) throw new Error("BioTime no permite consultar el empleado despues del alta/actualizacion.");
       const assigned = (verified.area || []).map((a) => Number(a.id)).filter(Number.isFinite);
-      const missing = areaIds.filter((id) => !assigned.includes(id));
+      const missing = desiredAreas.filter((id) => !assigned.includes(id));
       if (missing.length) throw new Error(`Empleado creado en BioTime pero faltan areas: ${missing.join(",")}`);
+      if (position?.id) {
+        const verifiedPositionId = Number(verified.position?.id ?? verified.position);
+        if (verifiedPositionId !== Number(position.id)) {
+          throw new Error(`Empleado creado en BioTime pero el cargo no quedo asignado: ${cargo}`);
+        }
+      }
       await markSuccess(item, verified);
       console.log(`OK ${item.origen} ${item.emp_code} -> BioTime ${verified.id}`);
     } catch (error) {
@@ -197,7 +291,9 @@ async function main() {
   if (errors) throw new Error(`Finalizo con ${errors} solicitud(es) en error.`);
 }
 
-main().catch((error) => {
+if (require.main === module) main().catch((error) => {
   console.error("ERROR GENERAL:", error.message);
   process.exitCode = 1;
 });
+
+module.exports = { normalizeKey, positionCode, findPositionByName, getOrCreatePosition, buildEmployeePayload, main };
